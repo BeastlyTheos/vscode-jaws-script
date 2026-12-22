@@ -2,7 +2,7 @@
 
 ## English
 
-This extension provides JAWS Script completion, parameter hints, hover documentation, support for `.jss` files. It reads installed definitions and matching `.jsd` documentation for workspace and included functions; unsaved workspace edits are used.
+This extension provides JAWS Script completion, parameter hints, hover documentation, comments and folding for `.jss` and `.jsh` files. It reads installed definitions and matching `.jsd` documentation for workspace and included functions; unsaved workspace edits are used.
 
 To read a function's documentation with the keyboard, place the cursor on its name and run **Show Hover** (`Ctrl+K`, then `Ctrl+I`). Open **Output: JAWS Script** to see lookup errors and legacy encoding information.
 
@@ -16,7 +16,7 @@ For development, install Node.js and pnpm, run `pnpm install --frozen-lockfile`,
 
 ## 日本語
 
-VS Code で JAWS のスクリプト(`.jss`)を書くための拡張機能です。
+VS Code で JAWS のスクリプト(`.jss`、`.jsh`)を書くための拡張機能です。
 
 ## 機能
 

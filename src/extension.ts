@@ -6,6 +6,7 @@ import {
     clearLookupCaches, DIRECTIVE_RE, directiveFileItems, includedDeclarations, setLookupOutput,
     sourceDeclarationsWithDocumentation, workspaceDeclarations,
 } from './includes';
+import { foldingRanges } from './folding';
 import { KEYWORDS } from './keywords';
 
 function keywordItems(inBody: boolean): vscode.CompletionItem[] {
@@ -196,6 +197,14 @@ export function activate(context: vscode.ExtensionContext) {
                         contents.push(new vscode.MarkdownString(found.documentation));
                     }
                     return new vscode.Hover(contents, range);
+                },
+            }
+        ),
+        vscode.languages.registerFoldingRangeProvider(
+            { language: 'jaws-script' },
+            {
+                provideFoldingRanges(document) {
+                    return foldingRanges(document).map((range) => new vscode.FoldingRange(range.start, range.end));
                 },
             }
         )

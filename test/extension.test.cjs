@@ -209,6 +209,13 @@ test('missing includes produce a visible warning', async () => {
     assert.ok(warnings.some((warning) => warning.includes('missing-test-header.jsh')));
 });
 
+test('folding handles nested JAWS blocks without treating comments as blocks', () => {
+    const doc = new Document(path.join(project, 'main.jss'),
+        'Script Test()\n; If ignored Then\nIf 1 Then\nWhile 1\nEndWhile\nEndIf\nEndScript');
+    const ranges = providers.folding.provideFoldingRanges(doc);
+    assert.deepEqual(ranges.map(({ start, end }) => [start, end]), [[3, 4], [2, 5], [0, 6]]);
+});
+
 after(() => {
     fs.unlinkSync(builtin);
     for (const dir of [
