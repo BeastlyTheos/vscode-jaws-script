@@ -1,0 +1,150 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const Module = require('node:module');
+const { test, after } = require('node:test');
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'jaws-extension-test-'));
+const project = path.join(root, 'project');
+const builtinDir = path.join(root, 'Freedom Scientific', 'JAWS', '2026', 'Scripts', 'enu');
+fs.mkdirSync(project);
+fs.mkdirSync(builtinDir, { recursive: true });
+const builtin = path.join(builtinDir, 'builtin.jsd');
+fs.writeFileSync(builtin, Buffer.from(
+    ':function BuiltinProbe\n:Description A caf\xe9 example\n:Returns Int Result\n:Param String/text The text\n',
+    'latin1'
+));
+process.env.ProgramData = root;
+process.env.APPDATA = root;
+
+class Position {
+    constructor(line, character) {
+        this.line = line;
+        this.character = character;
+    }
+}
+class Range {
+    constructor(a, b, c, d) {
+        this.start = typeof a === 'number' ? new Position(a, b) : a;
+        this.end = typeof a === 'number' ? new Position(c, d) : b;
+    }
+}
+class Document {
+    constructor(file, text) {
+        this.uri = { scheme: 'file', fsPath: file };
+        this.languageId = 'jaws-script';
+        this.setText(text);
+    }
+    setText(text) {
+        this.lines = text.split(/\r\n|\r|\n/);
+        this.lineCount = this.lines.length;
+    }
+    lineAt(line) {
+        return { text: this.lines[line] };
+    }
+    getText(range) {
+        if (!range) {
+            return this.lines.join('\n');
+        }
+        return this.lines[range.start.line].slice(range.start.character, range.end.character);
+    }
+    getWordRangeAtPosition(position, pattern) {
+        const regex = new RegExp(pattern.source, 'g');
+        for (const match of this.lines[position.line].matchAll(regex)) {
+            if (match.index <= position.character && position.character <= match.index + match[0].length) {
+                return new Range(position.line, match.index, position.line, match.index + match[0].length);
+            }
+        }
+        return undefined;
+    }
+}
+class MarkdownString {
+    constructor(value = '') {
+        this.value = value;
+    }
+    appendCodeblock(value) {
+        this.value += value;
+        return this;
+    }
+}
+const providers = {};
+const warnings = [];
+const messages = [];
+const logs = [];
+const configuration = { jawsVersion: '2026', language: 'enu', legacyEncoding: '' };
+const mock = {
+    env: { language: 'en' },
+    CompletionItemKind: { Keyword: 1, Variable: 2, Constant: 3, Function: 4, Folder: 5, File: 6 },
+    SymbolKind: { Function: 11 },
+    CompletionItem: class { constructor(label, kind) { this.label = label; this.kind = kind; } },
+    MarkdownString,
+    Range,
+    Selection: class { constructor(anchor, active) { this.anchor = anchor; this.active = active; } },
+    TextEditorRevealType: { InCenterIfOutsideViewport: 1 },
+    Location: class { constructor(uri, range) { this.uri = uri; this.range = range; } },
+    SymbolInformation: class {
+        constructor(name, kind, containerName, location) {
+            Object.assign(this, { name, kind, containerName, location });
+        }
+    },
+    Hover: class { constructor(contents, range) { this.contents = contents; this.range = range; } },
+    FoldingRange: class { constructor(start, end) { this.start = start; this.end = end; } },
+    SignatureInformation: class { constructor(label, documentation) { this.label = label; this.documentation = documentation; } },
+    ParameterInformation: class { constructor(label, documentation) { this.label = label; this.documentation = documentation; } },
+    SignatureHelp: class {},
+    window: {
+        createOutputChannel: () => ({ appendLine: (line) => logs.push(line), dispose() {} }),
+        showWarningMessage: (message) => { warnings.push(message); },
+        showInformationMessage: (message) => { messages.push(message); },
+    },
+    commands: {
+        registerCommand: (name, callback) => { providers[name] = callback; return { dispose() {} }; },
+    },
+    languages: {
+        registerCompletionItemProvider: (_selector, provider) => { providers.completion = provider; return { dispose() {} }; },
+        registerSignatureHelpProvider: (_selector, provider) => { providers.signature = provider; return { dispose() {} }; },
+        registerHoverProvider: (_selector, provider) => { providers.hover = provider; return { dispose() {} }; },
+        registerFoldingRangeProvider: (_selector, provider) => { providers.folding = provider; return { dispose() {} }; },
+        registerDocumentSymbolProvider: (_selector, provider) => { providers.symbols = provider; return { dispose() {} }; },
+    },
+    workspace: {
+        textDocuments: [],
+        workspaceFolders: [{ uri: { scheme: 'file', fsPath: project } }],
+        getConfiguration: () => ({
+            get: (name, fallback) => configuration[name] ?? fallback,
+        }),
+        onDidChangeConfiguration: () => ({ dispose() {} }),
+        getWorkspaceFolder: (uri) => uri.fsPath.startsWith(project + path.sep) ? {} : undefined,
+        findFiles: async () => [],
+    },
+};
+
+const originalLoad = Module._load;
+Module._load = function (request, parent, isMain) {
+    return request === 'vscode' ? mock : originalLoad.call(this, request, parent, isMain);
+};
+const extension = require('../out/extension.js');
+const { clearLookupCaches } = require('../out/includes.js');
+Module._load = originalLoad;
+extension.activate({ subscriptions: [] });
+
+test('compile command warns without saving or executing a compiler', async () => {
+    await providers['jawsScript.compile']();
+    assert.match(warnings.at(-1), /compilation is disabled/i);
+});
+
+after(() => {
+    fs.unlinkSync(builtin);
+    for (const dir of [
+        builtinDir,
+        path.dirname(builtinDir),
+        path.dirname(path.dirname(builtinDir)),
+        path.dirname(path.dirname(path.dirname(builtinDir))),
+        path.join(root, 'Freedom Scientific'),
+        project,
+        root,
+    ]) {
+        fs.rmdirSync(dir);
+    }
+});

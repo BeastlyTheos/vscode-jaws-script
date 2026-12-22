@@ -4,3 +4,4 @@ tsconfig.json
 .npmrc
 node_modules/**
 out/test/**
+test/**
