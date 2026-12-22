@@ -1,12 +1,29 @@
 # JAWS Script
 
+## English
+
+This extension provides JAWS Script completion, parameter hints, hover documentation, support for `.jss` files. It reads installed definitions and matching `.jsd` documentation for workspace and included functions; unsaved workspace edits are used.
+
+To read a function's documentation with the keyboard, place the cursor on its name and run **Show Hover** (`Ctrl+K`, then `Ctrl+I`). Open **Output: JAWS Script** to see lookup errors and legacy encoding information.
+
+Compilation is currently disabled because SCompile's output locations have not been verified. The Compile command does not save files or run the compiler.
+
+`jawsScript.legacyEncoding` selects the fallback for files that are not UTF-8 or UTF-16. The default uses Windows-1252 or Shift JIS according to the JAWS language setting; choose a different fallback in settings if needed.
+
+Windows and an installed JAWS version are required for installed definitions. JAWS files are read locally and are not included in this extension. JAWS accessibility testing is still needed.
+
+For development, install Node.js and pnpm, run `pnpm install --frozen-lockfile`, then `pnpm test`.
+
+## 日本語
+
 VS Code で JAWS のスクリプト(`.jss`)を書くための拡張機能です。
 
 ## 機能
 
-- **補完**: キーワード、現在のファイルの変数・定数・関数、`Include` したファイルの宣言、JAWS 組み込み関数
+- **補完**: キーワード、現在のファイルとワークスペースの宣言、`Include` したファイルの宣言、JAWS 組み込み関数
 - **ファイル名の補完**: `Include` / `Use` / `Import` の引用符の中
 - **引数のヒント**: 関数名の後ろの `(` や `,` を入力したとき
+- **ホバー**: 関数の引数と利用可能な説明を表示します
 - **コンパイル**: 出力先を確認するまで無効です。ファイルの保存やコンパイラの実行は行いません
 
 組み込み関数は、インストールされている JAWS の `builtin.jsd` から読み込みます。JAWS のファイルはこの拡張機能に含まれていません。
@@ -19,6 +36,7 @@ VS Code で JAWS のスクリプト(`.jss`)を書くための拡張機能です�
 | `jawsScript.language` | JAWS の言語フォルダー(例: `jpn`、`enu`)。空のときは VS Code の表示言語に合わせます |
 | `jawsScript.includePaths` | `Include` したファイルを探す追加のフォルダー |
 | `jawsScript.compilerPath` | `scompile.exe` のパス。コンパイルが無効な間は使用されません |
+| `jawsScript.legacyEncoding` | UTF-8 / UTF-16 以外のファイルを読む際の文字コード |
 
 ## 必要なもの
 

@@ -60,6 +60,11 @@
           "type": "string",
           "default": "",
           "description": "Include を探すときに使う JAWS の言語フォルダー名(例: jpn、enu)。空のときは、VS Code の表示言語に合わせて自動で選びます。"
+        },
+        "jawsScript.legacyEncoding": {
+          "type": "string",
+          "default": "",
+          "description": "Encoding label for JAWS files that are not UTF-8 or UTF-16 (for example windows-1252 or shift_jis). Empty selects one based on the configured language."
         }
       }
     },

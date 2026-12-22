@@ -134,6 +134,81 @@ test('compile command warns without saving or executing a compiler', async () =>
     assert.match(warnings.at(-1), /compilation is disabled/i);
 });
 
+test('hover shows installed function signature and legacy-encoded documentation', async () => {
+    const doc = new Document(path.join(project, 'main.jss'), 'Script Test()\nBuiltinProbe("x")\nEndScript');
+    mock.workspace.textDocuments = [doc];
+    const hover = await providers.hover.provideHover(doc, new Position(1, 4));
+    assert.match(hover.contents[0].value, /Int BuiltinProbe\(String text\)/);
+    assert.match(hover.contents[1].value, /caf\u00e9/);
+    assert.ok(logs.some((line) => line.includes('windows-1252')));
+});
+
+test('completion, signature help and hover use unsaved workspace functions', async () => {
+    const main = new Document(path.join(project, 'main.jss'), 'Script Test()\nOtherProbe(\nEndScript');
+    const other = new Document(path.join(project, 'other.jsh'), 'Int Function OtherProbe(Int changed)\nEndFunction');
+    mock.workspace.textDocuments = [main, other];
+    const completion = await providers.completion.provideCompletionItems(main, new Position(1, 10), undefined, {});
+    assert.ok(completion.some((item) => item.label === 'OtherProbe'));
+    const signature = await providers.signature.provideSignatureHelp(main, new Position(1, 11));
+    assert.match(signature.signatures[0].label, /OtherProbe\(Int changed\)/);
+    other.setText('Int Function OtherProbe(String updated)\nEndFunction');
+    const hover = await providers.hover.provideHover(main, new Position(1, 4));
+    assert.match(hover.contents[0].value, /OtherProbe\(String updated\)/);
+});
+
+test('hover ignores names in comments and strings', async () => {
+    const doc = new Document(path.join(project, 'main.jss'), '; BuiltinProbe\n"BuiltinProbe"');
+    mock.workspace.textDocuments = [doc];
+    assert.equal(await providers.hover.provideHover(doc, new Position(0, 5)), undefined);
+    assert.equal(await providers.hover.provideHover(doc, new Position(1, 4)), undefined);
+});
+
+test('documentation reflects unsaved definition edits', async () => {
+    const main = new Document(path.join(project, 'main.jss'), 'Script Test()\nBuiltinProbe()\nEndScript');
+    const definitions = new Document(builtin,
+        ':function BuiltinProbe\n:Description Unsaved description\n:Returns Int Result');
+    mock.workspace.textDocuments = [main, definitions];
+    const hover = await providers.hover.provideHover(main, new Position(1, 4));
+    assert.match(hover.contents[1].value, /Unsaved description/);
+});
+
+test('hover uses companion documentation for current and workspace functions', async () => {
+    const main = new Document(path.join(project, 'main.jss'),
+        'Int Function LocalProbe(Int value)\nEndFunction\nScript Test()\nLocalProbe(1)\nOtherProbe(1)\nEndScript');
+    const mainDocs = new Document(path.join(project, 'main.jsd'),
+        ':function LocalProbe\n:Description Local documentation\n:Returns Int Result');
+    const other = new Document(path.join(project, 'other.jsh'), 'Int Function OtherProbe(Int value)\nEndFunction');
+    const otherDocs = new Document(path.join(project, 'other.jsd'),
+        ':function OtherProbe\n:Description Workspace documentation\n:Returns Int Result');
+    mock.workspace.textDocuments = [main, mainDocs, other, otherDocs];
+    const localHover = await providers.hover.provideHover(main, new Position(3, 4));
+    const workspaceHover = await providers.hover.provideHover(main, new Position(4, 4));
+    assert.match(localHover.contents[1].value, /Local documentation/);
+    assert.match(workspaceHover.contents[1].value, /Workspace documentation/);
+});
+
+test('invalid configured encoding is reported instead of silently corrupting definitions', async () => {
+    configuration.legacyEncoding = 'not-an-encoding';
+    clearLookupCaches();
+    const doc = new Document(path.join(project, 'main.jss'), 'Script Test()\nBuiltinProbe()\nEndScript');
+    mock.workspace.textDocuments = [doc];
+    try {
+        assert.equal(await providers.hover.provideHover(doc, new Position(1, 4)), undefined);
+        assert.ok(logs.some((line) => line.includes('Could not read') && line.includes('builtin.jsd')));
+    } finally {
+        configuration.legacyEncoding = '';
+        clearLookupCaches();
+    }
+});
+
+test('missing includes produce a visible warning', async () => {
+    const doc = new Document(path.join(project, 'main.jss'),
+        'Include "missing-test-header.jsh"\nScript Test()\nBuiltinProbe()\nEndScript');
+    mock.workspace.textDocuments = [doc];
+    await providers.hover.provideHover(doc, new Position(2, 4));
+    assert.ok(warnings.some((warning) => warning.includes('missing-test-header.jsh')));
+});
+
 after(() => {
     fs.unlinkSync(builtin);
     for (const dir of [

@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
 import { findCall, signatureParts } from './call';
 import { registerCompileCommand } from './compile';
-import { analyze, Block, CLOSER_LABEL, Declared } from './context';
-import { DIRECTIVE_RE, directiveFileItems, includedDeclarations } from './includes';
+import { analyze, Block, CLOSER_LABEL, Declared, maskLine, scanDeclarations } from './context';
+import {
+    clearLookupCaches, DIRECTIVE_RE, directiveFileItems, includedDeclarations, setLookupOutput,
+    sourceDeclarationsWithDocumentation, workspaceDeclarations,
+} from './includes';
 import { KEYWORDS } from './keywords';
 
 function keywordItems(inBody: boolean): vscode.CompletionItem[] {
@@ -62,6 +65,17 @@ function declaredItems(declared: Declared[]): vscode.CompletionItem[] {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+    const output = vscode.window.createOutputChannel('JAWS Script');
+    context.subscriptions.push(output);
+    setLookupOutput(output);
+    context.subscriptions.push(
+        vscode.workspace.onDidChangeConfiguration((event) => {
+            if (event.affectsConfiguration('jawsScript')) {
+                clearLookupCaches();
+            }
+        })
+    );
+
     const provider = vscode.languages.registerCompletionItemProvider(
         { language: 'jaws-script' },
         {
@@ -86,7 +100,9 @@ export function activate(context: vscode.ExtensionContext) {
                 if (inBody) {
                     // 現在のファイルの名前を先に並べ、同名なら現在のファイルを優先する
                     const included = await includedDeclarations(document);
-                    items.push(...declaredItems([...ctx.declared, ...included]));
+                    const workspace = await workspaceDeclarations(document);
+                    const current = await sourceDeclarationsWithDocumentation(document, ctx.declared);
+                    items.push(...declaredItems([...current, ...included, ...workspace]));
                 }
                 if (ctx.stack.length > 0) {
                     items.push(...blockItems(ctx.stack[ctx.stack.length - 1]));
@@ -112,8 +128,10 @@ export function activate(context: vscode.ExtensionContext) {
                 // 補完と同じ優先順位で、同名の関数のうち先に宣言されたものを使う
                 const ctx = analyze(document, position);
                 const included = await includedDeclarations(document);
+                const workspace = await workspaceDeclarations(document);
+                const current = await sourceDeclarationsWithDocumentation(document, ctx.declared);
                 const key = call.name.toLowerCase();
-                const found = [...ctx.declared, ...included].find(
+                const found = [...current, ...included, ...workspace].find(
                     (d) => d.kind === 'function' && d.params && d.name.toLowerCase() === key
                 );
                 if (!found) {
@@ -143,6 +161,45 @@ export function activate(context: vscode.ExtensionContext) {
         { triggerCharacters: ['(', ','], retriggerCharacters: [',', ')'] }
     );
     context.subscriptions.push(signatures);
+
+    context.subscriptions.push(
+        vscode.languages.registerHoverProvider(
+            { language: 'jaws-script' },
+            {
+                async provideHover(document, position) {
+                    const range = document.getWordRangeAtPosition(position, /[A-Za-z_]\w*/);
+                    if (!range) {
+                        return undefined;
+                    }
+                    const name = document.getText(range);
+                    const ctx = analyze(document, position);
+                    if (ctx.suppressed) {
+                        return undefined;
+                    }
+                    const code = maskLine(document.lineAt(position.line).text).code;
+                    if (code.slice(range.start.character, range.end.character) !== name) {
+                        return undefined;
+                    }
+                    const included = await includedDeclarations(document);
+                    const workspace = await workspaceDeclarations(document);
+                    const current = await sourceDeclarationsWithDocumentation(
+                        document, [...ctx.declared, ...scanDeclarations(document)]
+                    );
+                    const found = [...current, ...included, ...workspace].find(
+                        (item) => item.kind === 'function' && item.name.toLowerCase() === name.toLowerCase()
+                    );
+                    if (!found) {
+                        return undefined;
+                    }
+                    const contents = [new vscode.MarkdownString().appendCodeblock(found.detail, 'jaws-script')];
+                    if (found.documentation) {
+                        contents.push(new vscode.MarkdownString(found.documentation));
+                    }
+                    return new vscode.Hover(contents, range);
+                },
+            }
+        )
+    );
 
     registerCompileCommand(context);
 }

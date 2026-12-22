@@ -8,6 +8,12 @@ export interface Declared {
     name: string;
     kind: 'variable' | 'constant' | 'function';
     detail: string;
+    definition?: {
+        kind: 'script' | 'function';
+        line: number;
+        start: number;
+        end: number;
+    };
     /** Include / Use / Import したファイルから来た名前の場合、そのファイル名 */
     source?: string;
     /** 説明(Markdown) */
@@ -87,6 +93,7 @@ interface Header {
     lines: number;
     scopeId: number;
     record: boolean;
+    nameLocation?: { line: number; start: number; end: number };
 }
 
 interface State {
@@ -114,18 +121,38 @@ interface Recorder {
  * コメントと文字列の中身を空白に置き換える(長さは変えない)。
  * open は、行がコメントまたは閉じていない文字列で終わることを示す。
  */
-export function maskLine(line: string): { code: string; open: boolean } {
+export function maskLine(
+    line: string,
+    inBlockComment = false
+): { code: string; open: boolean; inBlockComment: boolean } {
     let code = '';
     let i = 0;
     while (i < line.length) {
+        if (inBlockComment) {
+            const close = line.indexOf('*/', i);
+            const end = close < 0 ? line.length : close + 2;
+            code += ' '.repeat(end - i);
+            i = end;
+            if (close < 0) {
+                return { code, open: true, inBlockComment: true };
+            }
+            inBlockComment = false;
+            continue;
+        }
         const ch = line[i];
+        if (ch === '/' && line[i + 1] === '*') {
+            code += '  ';
+            i += 2;
+            inBlockComment = true;
+            continue;
+        }
         if (ch === ';') {
-            return { code: code + ' '.repeat(line.length - i), open: true };
+            return { code: code + ' '.repeat(line.length - i), open: true, inBlockComment: false };
         }
         if (ch === '"') {
             const close = line.indexOf('"', i + 1);
             if (close < 0) {
-                return { code: code + ' '.repeat(line.length - i), open: true };
+                return { code: code + ' '.repeat(line.length - i), open: true, inBlockComment: false };
             }
             code += '"' + ' '.repeat(close - i - 1) + '"';
             i = close + 1;
@@ -134,7 +161,7 @@ export function maskLine(line: string): { code: string; open: boolean } {
         code += ch;
         i++;
     }
-    return { code, open: false };
+    return { code, open: inBlockComment, inBlockComment };
 }
 
 function cloneState(s: State): State {
@@ -153,6 +180,17 @@ function countOf(text: string, ch: string): number {
 function headerComplete(h: Header): boolean {
     const opens = countOf(h.text, '(');
     return opens > 0 && countOf(h.text, ')') >= opens;
+}
+
+function recordHeaderName(header: Header, text: string, line: number, offset: number) {
+    if (header.nameLocation) {
+        return;
+    }
+    const match = /^\s*([A-Za-z_]\w*)/.exec(text);
+    if (match) {
+        const start = offset + match[0].length - match[1].length;
+        header.nameLocation = { line, start, end: start + match[1].length };
+    }
 }
 
 function finishHeader(state: State, rec: Recorder | null) {
@@ -180,6 +218,7 @@ function finishHeader(state: State, rec: Recorder | null) {
         kind: 'function',
         detail: signature,
         params: h.kind === 'function' ? labels.map((label) => ({ label })) : undefined,
+        definition: h.nameLocation ? { kind: h.kind, ...h.nameLocation } : undefined,
     });
 
     for (const m of params.matchAll(DECL_RE)) {
@@ -231,6 +270,7 @@ function step(state: State, code: string, ln: number, rec: Recorder | null, drop
     }
 
     if (state.header) {
+        recordHeaderName(state.header, code, ln, 0);
         state.header.text += ' ' + code;
         state.header.lines++;
         if (headerComplete(state.header) || state.header.lines > MAX_HEADER_LINES) {
@@ -256,6 +296,7 @@ function step(state: State, code: string, ln: number, rec: Recorder | null, drop
                     scopeId: state.scopeId,
                     record: rec !== null,
                 };
+                recordHeaderName(state.header, state.header.text, ln, index + text.length);
                 startedHeader = true;
                 if (headerComplete(state.header)) {
                     finishHeader(state, rec);
@@ -297,8 +338,11 @@ function step(state: State, code: string, ln: number, rec: Recorder | null, drop
 export function scanDeclarations(source: LineSource): Declared[] {
     const state: State = { stack: [], inMessages: false, scopeId: 0, header: undefined };
     const rec: Recorder = { locals: [], globals: [], constants: [], functions: [] };
+    let inBlockComment = false;
     for (let ln = 0; ln < source.lineCount; ln++) {
-        step(state, maskLine(source.lineAt(ln).text).code, ln, rec, false);
+        const masked = maskLine(source.lineAt(ln).text, inBlockComment);
+        inBlockComment = masked.inBlockComment;
+        step(state, masked.code, ln, rec, false);
     }
     return [...rec.globals, ...rec.constants, ...rec.functions];
 }
@@ -308,13 +352,15 @@ export function analyze(document: LineSource, position: vscode.Position): Contex
     const state: State = { stack: [], inMessages: false, scopeId: 0, header: undefined };
     const rec: Recorder = { locals: [], globals: [], constants: [], functions: [] };
     let snapshot: { suppressed: boolean; stack: Block[]; scopeId: number } | undefined;
+    let inBlockComment = false;
 
     for (let ln = 0; ln < document.lineCount; ln++) {
         const text = document.lineAt(ln).text;
+        const masked = maskLine(text, inBlockComment);
 
         if (ln === position.line) {
             // カーソル行は、カーソルより前だけで状態を求める。この行の宣言は記録しない
-            const prefix = maskLine(text.slice(0, position.character));
+            const prefix = maskLine(text.slice(0, position.character), inBlockComment);
             const snap = cloneState(state);
             step(snap, prefix.code, ln, null, true);
             snapshot = {
@@ -322,10 +368,11 @@ export function analyze(document: LineSource, position: vscode.Position): Contex
                 stack: snap.stack,
                 scopeId: snap.scopeId,
             };
-            step(state, maskLine(text).code, ln, null, false);
+            step(state, masked.code, ln, null, false);
         } else {
-            step(state, maskLine(text).code, ln, rec, false);
+            step(state, masked.code, ln, rec, false);
         }
+        inBlockComment = masked.inBlockComment;
     }
 
     const snap = snapshot ?? { suppressed: false, stack: [], scopeId: 0 };

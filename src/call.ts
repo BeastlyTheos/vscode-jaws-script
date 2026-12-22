@@ -38,13 +38,20 @@ function nameBefore(code: string, open: number): string {
  */
 export function findCall(document: LineSource, position: { line: number; character: number }): Call | undefined {
     const stack: { name: string; commas: number }[] = [];
+    const firstLine = Math.max(0, position.line - MAX_LOOKBACK);
+    let inBlockComment = false;
 
-    for (let ln = Math.max(0, position.line - MAX_LOOKBACK); ln <= position.line; ln++) {
+    for (let ln = 0; ln <= position.line; ln++) {
         let text = document.lineAt(ln).text;
         if (ln === position.line) {
             text = text.slice(0, position.character);
         }
-        const { code } = maskLine(text);
+        const masked = maskLine(text, inBlockComment);
+        inBlockComment = masked.inBlockComment;
+        if (ln < firstLine) {
+            continue;
+        }
+        const { code } = masked;
         for (let i = 0; i < code.length; i++) {
             if (code[i] === '(') {
                 stack.push({ name: nameBefore(code, i), commas: 0 });

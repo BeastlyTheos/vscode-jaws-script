@@ -15,6 +15,46 @@ interface Cached {
 
 const cache = new Map<string, Cached>();
 const jsdCache = new Map<string, { mtimeMs: number; declared: Declared[] }>();
+const reported = new Set<string>();
+let output: vscode.OutputChannel | undefined;
+let warningShown = false;
+
+export function setLookupOutput(channel: vscode.OutputChannel) {
+    output = channel;
+}
+
+export function clearLookupCaches() {
+    cache.clear();
+    jsdCache.clear();
+    reported.clear();
+    warningShown = false;
+}
+
+function report(message: string, warning: boolean = true) {
+    if (reported.has(message)) {
+        return;
+    }
+    reported.add(message);
+    output?.appendLine(message);
+    if (warning && !warningShown) {
+        warningShown = true;
+        void vscode.window.showWarningMessage(`${message} See the JAWS Script output for details.`);
+    }
+}
+
+function missing(error: unknown): boolean {
+    return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+}
+
+function fileKey(file: string): string {
+    const normalized = path.normalize(file);
+    return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+function openDocument(file: string): vscode.TextDocument | undefined {
+    const key = fileKey(file);
+    return vscode.workspace.textDocuments.find((doc) => doc.uri.scheme === 'file' && fileKey(doc.uri.fsPath) === key);
+}
 const INCLUDE_RE = /^\s*include\s+"([^"]+)"/i;
 const JSD_REF_RE = /^\s*(use|import)\s+"([^"]+)"/i;
 
@@ -51,12 +91,28 @@ function findJsdRefs(source: LineSource): string[] {
     return names;
 }
 
-function decode(buf: Buffer): string {
+function decode(buf: Buffer, file: string): string {
     if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
-        return buf.toString('utf16le');
+        return new TextDecoder('utf-16le').decode(buf);
     }
-    // Shift_JIS の日本語はコメントや文字列にしか現れないので、UTF-8 として読んでも宣言は読める
-    return buf.toString('utf8');
+    if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+        return new TextDecoder('utf-16be').decode(buf);
+    }
+    try {
+        return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+    } catch (error) {
+        if (!(error instanceof TypeError)) {
+            throw error;
+        }
+        const config = vscode.workspace.getConfiguration('jawsScript');
+        const configured = config.get<string>('legacyEncoding', '');
+        const language = config.get<string>('language', '') || vscode.env.language;
+        const encoding = configured || (language.toLowerCase().startsWith('ja') || language.toLowerCase() === 'jpn'
+            ? 'shift_jis'
+            : 'windows-1252');
+        report(`JAWS Script: Reading ${file} as ${encoding}.`, false);
+        return new TextDecoder(encoding, { fatal: true }).decode(buf);
+    }
 }
 
 function toLineSource(text: string): LineSource {
@@ -65,13 +121,22 @@ function toLineSource(text: string): LineSource {
 }
 
 async function load(file: string): Promise<Cached | undefined> {
+    const document = openDocument(file);
+    if (document) {
+        return {
+            mtimeMs: 0,
+            declared: scanDeclarations(document),
+            includes: findIncludes(document),
+            jsds: findJsdRefs(document),
+        };
+    }
     try {
         const { mtimeMs } = await fs.stat(file);
         const hit = cache.get(file);
         if (hit && hit.mtimeMs === mtimeMs) {
             return hit;
         }
-        const source = toLineSource(decode(await fs.readFile(file)));
+        const source = toLineSource(decode(await fs.readFile(file), file));
         const loaded = {
             mtimeMs,
             declared: scanDeclarations(source),
@@ -80,22 +145,28 @@ async function load(file: string): Promise<Cached | undefined> {
         };
         cache.set(file, loaded);
         return loaded;
-    } catch {
+    } catch (error) {
+        report(`JAWS Script: Could not read ${file}: ${String(error)}`);
         return undefined;
     }
 }
 
 async function loadJsd(file: string): Promise<Declared[]> {
+    const document = openDocument(file);
+    if (document) {
+        return parseJsd(document.getText(), path.basename(file));
+    }
     try {
         const { mtimeMs } = await fs.stat(file);
         const hit = jsdCache.get(file);
         if (hit && hit.mtimeMs === mtimeMs) {
             return hit.declared;
         }
-        const declared = parseJsd(decode(await fs.readFile(file)), path.basename(file));
+        const declared = parseJsd(decode(await fs.readFile(file), file), path.basename(file));
         jsdCache.set(file, { mtimeMs, declared });
         return declared;
-    } catch {
+    } catch (error) {
+        report(`JAWS Script: Could not read ${file}: ${String(error)}`);
         return [];
     }
 }
@@ -103,21 +174,66 @@ async function loadJsd(file: string): Promise<Declared[]> {
 async function resolve(name: string, dirs: string[]): Promise<string | undefined> {
     for (const dir of dirs) {
         const candidate = path.resolve(dir, name);
+        if (openDocument(candidate)) {
+            return candidate;
+        }
         try {
             if ((await fs.stat(candidate)).isFile()) {
                 return candidate;
             }
-        } catch {
-            // 次の候補へ
+        } catch (error) {
+            if (!missing(error)) {
+                report(`JAWS Script: Could not access ${candidate}: ${String(error)}`);
+            }
         }
     }
     return undefined;
 }
 
+async function withCompanionDocumentation(file: string, declarations: Declared[]): Promise<Declared[]> {
+    if (!/\.(jss|jsh)$/i.test(file) || !declarations.some((item) => item.kind === 'function')) {
+        return declarations;
+    }
+    const companion = file.replace(/\.(jss|jsh)$/i, '.jsd');
+    const resolved = await resolve(path.basename(companion), [path.dirname(companion)]);
+    if (!resolved) {
+        return declarations;
+    }
+    const documentation = await loadJsd(resolved);
+    const byName = new Map(documentation.map((item) => [item.name.toLowerCase(), item]));
+    return declarations.map((item) => {
+        const doc = item.kind === 'function' ? byName.get(item.name.toLowerCase()) : undefined;
+        if (!doc) {
+            return item;
+        }
+        return {
+            ...item,
+            documentation: doc.documentation || item.documentation,
+            summary: doc.summary || item.summary,
+            params: item.params?.map((param, index) => ({
+                ...param,
+                documentation: doc.params?.[index]?.documentation || param.documentation,
+            })),
+        };
+    });
+}
+
+export async function sourceDeclarationsWithDocumentation(
+    document: vscode.TextDocument,
+    declarations: Declared[]
+): Promise<Declared[]> {
+    return document.uri.scheme === 'file'
+        ? withCompanionDocumentation(document.uri.fsPath, declarations)
+        : declarations;
+}
+
 async function isDirectory(dir: string): Promise<boolean> {
     try {
         return (await fs.stat(dir)).isDirectory();
-    } catch {
+    } catch (error) {
+        if (!missing(error)) {
+            report(`JAWS Script: Could not access ${dir}: ${String(error)}`);
+        }
         return false;
     }
 }
@@ -143,7 +259,10 @@ export async function detectJawsDirs(): Promise<string[]> {
                     .filter((e) => e.isDirectory() && /^\d+(\.\d+)?$/.test(e.name))
                     .map((e) => e.name)
                     .sort((a, b) => parseFloat(b) - parseFloat(a))[0] ?? '';
-        } catch {
+        } catch (error) {
+            if (!missing(error)) {
+                report(`JAWS Script: Could not access ${shared}: ${String(error)}`);
+            }
             return [];
         }
     }
@@ -222,7 +341,10 @@ export async function directiveFileItems(
         let entries;
         try {
             entries = await fs.readdir(target, { withFileTypes: true });
-        } catch {
+        } catch (error) {
+            if (!missing(error)) {
+                report(`JAWS Script: Could not list ${target}: ${String(error)}`);
+            }
             continue;
         }
         for (const entry of entries) {
@@ -261,26 +383,33 @@ export async function includedDeclarations(document: vscode.TextDocument): Promi
     const visited = new Set<string>();
     const jsds: string[] = [];
     if (document.uri.scheme === 'file') {
-        visited.add(document.uri.fsPath.toLowerCase());
+        visited.add(fileKey(document.uri.fsPath));
     }
 
     async function visit(names: string[], dirs: string[], depth: number) {
         for (const name of names) {
             const file = await resolve(name, dirs);
-            if (!file || visited.has(file.toLowerCase())) {
+            if (!file) {
+                report(`JAWS Script: Could not find included file ${name}.`);
                 continue;
             }
-            visited.add(file.toLowerCase());
+            if (visited.has(fileKey(file))) {
+                continue;
+            }
+            visited.add(fileKey(file));
 
             const info = await load(file);
             if (!info) {
                 continue;
             }
             const source = path.basename(file);
-            out.push(...info.declared.map((d) => ({ ...d, source })));
+            const documented = await withCompanionDocumentation(file, info.declared);
+            out.push(...documented.map((d) => ({ ...d, source })));
             jsds.push(...info.jsds);
             if (depth < MAX_DEPTH) {
                 await visit(info.includes, [path.dirname(file), ...dirs], depth + 1);
+            } else if (info.includes.length > 0) {
+                report(`JAWS Script: Include depth exceeded while reading ${file}.`);
             }
         }
     }
@@ -291,10 +420,50 @@ export async function includedDeclarations(document: vscode.TextDocument): Promi
     const loadedJsds = new Set<string>();
     for (const name of [...findJsdRefs(document), ...jsds, BUILTIN_JSD]) {
         const file = await resolve(name, dirs);
-        if (file && !loadedJsds.has(file.toLowerCase())) {
-            loadedJsds.add(file.toLowerCase());
+        if (file && !loadedJsds.has(fileKey(file))) {
+            loadedJsds.add(fileKey(file));
             out.push(...(await loadJsd(file)));
+        } else if (!file) {
+            report(`JAWS Script: Could not find definition file ${name}.`);
         }
     }
     return out;
+}
+
+export async function workspaceDeclarations(document: vscode.TextDocument): Promise<Declared[]> {
+    let files: vscode.Uri[];
+    try {
+        files = await vscode.workspace.findFiles('**/*.{jss,jsh,JSS,JSH}', '**/{node_modules,.git}/**');
+    } catch (error) {
+        report(`JAWS Script: Could not search workspace files: ${String(error)}`);
+        return [];
+    }
+    const paths = new Set(files.filter((file) => file.scheme === 'file').map((file) => file.fsPath));
+    for (const open of vscode.workspace.textDocuments) {
+        if (open.uri.scheme === 'file' && /\.(jss|jsh)$/i.test(open.uri.fsPath)
+            && vscode.workspace.getWorkspaceFolder(open.uri)) {
+            paths.add(open.uri.fsPath);
+        }
+    }
+
+    const current = document.uri.scheme === 'file' ? fileKey(document.uri.fsPath) : '';
+    const seen = new Set<string>();
+    const declarations: Declared[] = [];
+    for (const file of paths) {
+        const key = fileKey(file);
+        if (key === current || seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        const info = await load(file);
+        if (info) {
+            const documented = await withCompanionDocumentation(file, info.declared);
+            declarations.push(
+                ...documented
+                    .filter((item) => item.kind === 'function')
+                    .map((item) => ({ ...item, source: path.basename(file) }))
+            );
+        }
+    }
+    return declarations;
 }
