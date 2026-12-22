@@ -25,6 +25,19 @@
         "command": "jawsScript.compile",
         "title": "JAWS Script: Compile",
         "icon": "$(play)"
+      },
+      {
+        "command": "jawsScript.goToSymbol",
+        "title": "JAWS Script: Go to Symbol",
+        "enablement": "editorLangId == jaws-script"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "jawsScript.goToSymbol",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "editorTextFocus && editorLangId == jaws-script"
       }
     ],
     "menus": {

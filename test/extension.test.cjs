@@ -216,6 +216,88 @@ test('folding handles nested JAWS blocks without treating comments as blocks', (
     assert.deepEqual(ranges.map(({ start, end }) => [start, end]), [[3, 4], [2, 5], [0, 6]]);
 });
 
+test('document symbols list only script and function definitions with exact locations', () => {
+    const doc = new Document(path.join(project, 'main.jss'), [
+        '; Script Ignored()',
+        'Prototype Int Function NotADefinition()',
+        'ScRiPt First()',
+        '  SayString("Function Ignored()")',
+        'EndScript',
+        'Int Function Second(',
+        '  Int value)',
+        'EndFunction',
+        'String Function',
+        '  Third()',
+        'EndFunction',
+    ].join('\n'));
+    const symbols = providers.symbols.provideDocumentSymbols(doc);
+    assert.deepEqual(symbols.map((item) => item.name), [
+        'First (Script)', 'Second (Function)', 'Third (Function)',
+    ]);
+    assert.deepEqual(symbols.map((item) => [
+        item.location.range.start.line, item.location.range.start.character,
+        item.location.range.end.line, item.location.range.end.character,
+    ]), [[2, 7, 2, 12], [5, 13, 5, 19], [9, 2, 9, 7]]);
+    assert.ok(symbols.every((item) => item.location.uri === doc.uri));
+});
+
+test('document symbols reflect unsaved edits in the current file', () => {
+    const doc = new Document(path.join(project, 'other.jsh'), 'Script Before()\nEndScript');
+    assert.deepEqual(providers.symbols.provideDocumentSymbols(doc).map((item) => item.name), ['Before (Script)']);
+    doc.setText('Int Function After()\nEndFunction');
+    assert.deepEqual(providers.symbols.provideDocumentSymbols(doc).map((item) => item.name), ['After (Function)']);
+});
+
+test('block comments do not create or hide document symbols', async () => {
+    const doc = new Document(path.join(project, 'main.jss'), [
+        '/*',
+        'Int Function Fake()',
+        'Script AlsoFake()',
+        '*/',
+        'Script Real()',
+        '  SayString("/* not a comment */")',
+        'EndScript',
+        '/* inline */ Int Function Present()',
+        'EndFunction',
+    ].join('\n'));
+    mock.workspace.textDocuments = [doc];
+    const symbols = providers.symbols.provideDocumentSymbols(doc);
+    assert.deepEqual(symbols.map((item) => item.name), ['Real (Script)', 'Present (Function)']);
+    assert.deepEqual(symbols.map((item) => item.location.range.start.line), [4, 7]);
+    assert.equal(await providers.hover.provideHover(doc, new Position(1, 15)), undefined);
+    assert.equal(await providers.completion.provideCompletionItems(doc, new Position(1, 15), undefined, {}), undefined);
+});
+
+test('script and function with the same name have distinguishable labels', () => {
+    const doc = new Document(path.join(project, 'main.jss'),
+        'Script Same()\nEndScript\nInt Function Same()\nEndFunction');
+    const symbols = providers.symbols.provideDocumentSymbols(doc);
+    assert.deepEqual(symbols.map((item) => item.name), ['Same (Script)', 'Same (Function)']);
+    assert.deepEqual(symbols.map((item) => item.location.range.start.line), [0, 2]);
+});
+
+test('symbol picker labels each declaration once and navigates to the selected unsaved definition', async () => {
+    const doc = new Document(path.join(project, 'main.jss'), 'Script Before()\nEndScript');
+    doc.setText('Script Same()\nEndScript\nInt Function Same()\nEndFunction');
+    const editor = { document: doc, revealRange(range) { this.revealed = range; } };
+    mock.window.activeTextEditor = editor;
+    mock.window.showQuickPick = async (items) => {
+        assert.deepEqual(items.map((item) => item.label), ['Same (Script)', 'Same (Function)']);
+        return items[1];
+    };
+    await providers['jawsScript.goToSymbol']();
+    assert.deepEqual(editor.selection.active, new Position(2, 13));
+    assert.equal(editor.revealed.start.line, 2);
+
+    mock.window.showQuickPick = async () => undefined;
+    editor.selection = undefined;
+    await providers['jawsScript.goToSymbol']();
+    assert.equal(editor.selection, undefined);
+    mock.window.activeTextEditor = undefined;
+    await providers['jawsScript.goToSymbol']();
+    assert.match(messages.at(-1), /open a jaws script file/i);
+});
+
 after(() => {
     fs.unlinkSync(builtin);
     for (const dir of [

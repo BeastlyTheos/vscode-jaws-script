@@ -6,6 +6,8 @@ This extension provides JAWS Script completion, parameter hints, hover documenta
 
 To read a function's documentation with the keyboard, place the cursor on its name and run **Show Hover** (`Ctrl+K`, then `Ctrl+I`). Open **Output: JAWS Script** to see lookup errors and legacy encoding information.
 
+Press `Ctrl+Shift+O` to list and navigate to scripts and functions in the current file, including unsaved edits. The JAWS Script picker labels each name `Script` or `Function` without an extra symbol-kind announcement.
+
 Compilation is currently disabled because SCompile's output locations have not been verified. The Compile command does not save files or run the compiler.
 
 `jawsScript.legacyEncoding` selects the fallback for files that are not UTF-8 or UTF-16. The default uses Windows-1252 or Shift JIS according to the JAWS language setting; choose a different fallback in settings if needed.
@@ -24,6 +26,7 @@ VS Code で JAWS のスクリプト(`.jss`、`.jsh`)を書くための拡張機�
 - **ファイル名の補完**: `Include` / `Use` / `Import` の引用符の中
 - **引数のヒント**: 関数名の後ろの `(` や `,` を入力したとき
 - **ホバー**: 関数の引数と利用可能な説明を表示します
+- **ファイル内の移動**: `Ctrl+Shift+O` でスクリプトと関数の一覧を表示し、名前に `Script` または `Function` を付けます
 - **コンパイル**: 出力先を確認するまで無効です。ファイルの保存やコンパイラの実行は行いません
 
 組み込み関数は、インストールされている JAWS の `builtin.jsd` から読み込みます。JAWS のファイルはこの拡張機能に含まれていません。

@@ -65,6 +65,25 @@ function declaredItems(declared: Declared[]): vscode.CompletionItem[] {
     return items;
 }
 
+function documentSymbols(document: vscode.TextDocument): vscode.SymbolInformation[] {
+    const symbols: vscode.SymbolInformation[] = [];
+    for (const item of scanDeclarations(document)) {
+        const definition = item.definition;
+        if (!definition) {
+            continue;
+        }
+        const range = new vscode.Range(
+            definition.line, definition.start, definition.line, definition.end
+        );
+        const kind = definition.kind === 'script' ? 'Script' : 'Function';
+        symbols.push(new vscode.SymbolInformation(
+            `${item.name} (${kind})`, vscode.SymbolKind.Function, '',
+            new vscode.Location(document.uri, range)
+        ));
+    }
+    return symbols;
+}
+
 export function activate(context: vscode.ExtensionContext) {
     const output = vscode.window.createOutputChannel('JAWS Script');
     context.subscriptions.push(output);
@@ -164,6 +183,32 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(signatures);
 
     context.subscriptions.push(
+        vscode.commands.registerCommand('jawsScript.goToSymbol', async () => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor || editor.document.languageId !== 'jaws-script') {
+                void vscode.window.showInformationMessage('Open a JAWS Script file to navigate its symbols.');
+                return;
+            }
+            const items = documentSymbols(editor.document).map((symbol) => ({
+                label: symbol.name,
+                range: symbol.location.range,
+            }));
+            const selected = await vscode.window.showQuickPick(items, {
+                placeHolder: 'Go to a script or function',
+            });
+            if (selected) {
+                editor.selection = new vscode.Selection(selected.range.start, selected.range.start);
+                editor.revealRange(selected.range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+            }
+        }),
+        vscode.languages.registerDocumentSymbolProvider(
+            { language: 'jaws-script' },
+            {
+                provideDocumentSymbols(document) {
+                    return documentSymbols(document);
+                },
+            }
+        ),
         vscode.languages.registerHoverProvider(
             { language: 'jaws-script' },
             {
