@@ -20,6 +20,12 @@
   ],
   "main": "./out/extension.js",
   "contributes": {
+    "chatInstructions": [
+      {
+        "path": "./instructions/jaws-script.instructions.md",
+        "when": "resourceLangId == jaws-script"
+      }
+    ],
     "commands": [
       {
         "command": "jawsScript.compile",
