@@ -100,6 +100,19 @@
         ],
         "configuration": "./language-configuration.json"
       }
+    ],
+    "grammars": [
+      {
+        "language": "jaws-script",
+        "scopeName": "source.jaws-script",
+        "path": "./syntaxes/jaws-script.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "jaws-script",
+        "path": "./snippets/jaws-script.json"
+      }
     ]
   },
   "scripts": {

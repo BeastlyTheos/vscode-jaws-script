@@ -5,5 +5,29 @@
   "brackets": [
     ["(", ")"],
     ["[", "]"]
+  ],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*(?:(?:\\w+\\s+)?[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]\\b.*|[Ss][Cc][Rr][Ii][Pp][Tt]\\b.*|[Ii][Ff]\\b.*|[Ww][Hh][Ii][Ll][Ee]\\b.*|[Ff][Oo][Rr]\\b.*|[Ff][Oo][Rr][Ee][Aa][Cc][Hh]\\b.*)",
+    "decreaseIndentPattern": "^\\s*(?:[Ee][Nn][Dd](?:[Ss][Cc][Rr][Ii][Pp][Tt]|[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]|[Ii][Ff]|[Ff][Oo][Rr]|[Ff][Oo][Rr][Ee][Aa][Cc][Hh]|[Ww][Hh][Ii][Ll][Ee])\\b|[Ee][Ll][Ii][Ff]\\b|[Ee][Ll][Ss][Ee]\\b)"
+  },
+  "onEnterRules": [
+    {
+      "beforeText": "^\\s*(?:(?:\\w+\\s+)?[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]\\b.*|[Ss][Cc][Rr][Ii][Pp][Tt]\\b.*|[Ii][Ff]\\b.*|[Ww][Hh][Ii][Ll][Ee]\\b.*|[Ff][Oo][Rr]\\b.*|[Ff][Oo][Rr][Ee][Aa][Cc][Hh]\\b.*)$",
+      "action": {
+        "indent": "indent"
+      }
+    },
+    {
+      "beforeText": "^\\s*(?:[Ee][Ll][Ii][Ff]\\b|[Ee][Ll][Ss][Ee]\\b)",
+      "action": {
+        "indent": "indentOutdent"
+      }
+    },
+    {
+      "beforeText": "^\\s*[Ee][Nn][Dd](?:[Ss][Cc][Rr][Ii][Pp][Tt]|[Ff][Uu][Nn][Cc][Tt][Ii][Oo][Nn]|[Ii][Ff]|[Ff][Oo][Rr]|[Ff][Oo][Rr][Ee][Aa][Cc][Hh]|[Ww][Hh][Ii][Ll][Ee])\\b",
+      "action": {
+        "indent": "indentOutdent"
+      }
+    }
   ]
 }

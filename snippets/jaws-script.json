@@ -1,0 +1,70 @@
+{
+  "Script": {
+    "prefix": "script",
+    "body": [
+      "Script ${1:ScriptName}()",
+      "\t$0",
+      "EndScript"
+    ],
+    "description": "Create a JAWS script"
+  },
+  "Function": {
+    "prefix": "function",
+    "body": [
+      "${1|Int,String,Void,Handle,Object,Variant,Collection|} Function ${2:FunctionName}(${3:parameters})",
+      "\t$0",
+      "EndFunction"
+    ],
+    "description": "Create a JAWS function"
+  },
+  "If": {
+    "prefix": "if",
+    "body": [
+      "If ${1:condition} Then",
+      "\t$0",
+      "EndIf"
+    ],
+    "description": "Create an If block"
+  },
+  "While": {
+    "prefix": "while",
+    "body": [
+      "While ${1:condition}",
+      "\t$0",
+      "EndWhile"
+    ],
+    "description": "Create a While block"
+  },
+  "For": {
+    "prefix": "for",
+    "body": [
+      "For ${1:i} = ${2:1} To ${3:count}",
+      "\t$0",
+      "EndFor"
+    ],
+    "description": "Create a For loop"
+  },
+  "ForEach": {
+    "prefix": "foreach",
+    "body": [
+      "ForEach ${1:item} In ${2:collection}",
+      "\t$0",
+      "EndForEach"
+    ],
+    "description": "Create a ForEach loop"
+  },
+  "Var": {
+    "prefix": "var",
+    "body": [
+      "Var",
+      "\t${1|Int,String,Handle,Object,Variant,Collection|} ${2:Name}",
+      "$0"
+    ],
+    "description": "Start a local variable declaration"
+  },
+  "Include": {
+    "prefix": "include",
+    "body": "Include \"${1:file.jsh}\"",
+    "description": "Include a JAWS header file"
+  }
+}

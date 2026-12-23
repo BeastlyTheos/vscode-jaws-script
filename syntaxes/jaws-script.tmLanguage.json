@@ -1,0 +1,77 @@
+{
+  "name": "JAWS Script",
+  "scopeName": "source.jaws-script",
+  "patterns": [
+    { "include": "#strings" },
+    { "include": "#comments" },
+    { "include": "#directives" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.semicolon.jaws-script",
+          "match": ";.*$"
+        },
+        {
+          "name": "comment.block.jaws-script",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.jaws-script",
+      "begin": "\"",
+      "end": "\""
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "meta.directive.jaws-script",
+          "match": "(?i)^\\s*(Include|Use|Import|ScriptFile|ScriptFileVersion|Prototype)\\b",
+          "captures": {
+            "1": { "name": "keyword.control.directive.jaws-script" }
+          }
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "(?i)^\\s*(?:([A-Za-z_]\\w*)\\s+)?(Function|Script)\\s+([A-Za-z_]\\w*)",
+          "captures": {
+            "1": { "name": "storage.type.jaws-script" },
+            "2": { "name": "storage.type.function.jaws-script" },
+            "3": { "name": "entity.name.function.jaws-script" }
+          }
+        },
+        {
+          "match": "(?i)^\\s*(?:Var|Globals|Const)\\b",
+          "name": "storage.type.jaws-script"
+        }
+      ]
+    },
+    "keywords": {
+      "match": "(?i)\\b(Return|If|ElIf|Else|EndIf|While|EndWhile|For|Descending|To|EndFor|ForEach|In|EndForEach|Then|Not|Let|Optional|ByRef|New|Messages|EndMessages)\\b",
+      "name": "keyword.control.jaws-script"
+    },
+    "types": {
+      "match": "(?i)\\b(Void|Int|String|Handle|Object|Variant|Collection|IntArray|StringArray|HandleArray|ObjectArray|VariantArray)\\b",
+      "name": "storage.type.jaws-script"
+    },
+    "numbers": {
+      "match": "\\b(?:0x[0-9A-Fa-f]+|\\d+(?:\\.\\d+)?)\\b",
+      "name": "constant.numeric.jaws-script"
+    },
+    "operators": {
+      "match": "(?:==|!=|<=|>=|&&|\\|\\||[-+*/=<>])",
+      "name": "keyword.operator.jaws-script"
+    }
+  }
+}

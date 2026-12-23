@@ -298,6 +298,41 @@ test('symbol picker labels each declaration once and navigates to the selected u
     assert.match(messages.at(-1), /open a jaws script file/i);
 });
 
+test('extension contributes syntax, indentation and snippets', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.ok(manifest.contributes.grammars.some((grammar) => (
+        grammar.language === 'jaws-script'
+        && grammar.scopeName === 'source.jaws-script'
+        && grammar.path === './syntaxes/jaws-script.tmLanguage.json'
+    )));
+    assert.ok(manifest.contributes.snippets.some((snippets) => (
+        snippets.language === 'jaws-script'
+        && snippets.path === './snippets/jaws-script.json'
+    )));
+
+    const languageConfig = JSON.parse(fs.readFileSync(
+        path.join(__dirname, '..', 'language-configuration.json'), 'utf8'
+    ));
+    assert.ok(languageConfig.indentationRules.increaseIndentPattern);
+    assert.ok(languageConfig.indentationRules.decreaseIndentPattern);
+
+    const grammar = JSON.parse(fs.readFileSync(
+        path.join(__dirname, '..', 'syntaxes', 'jaws-script.tmLanguage.json'), 'utf8'
+    ));
+    assert.equal(grammar.scopeName, 'source.jaws-script');
+    assert.ok(grammar.repository.comments);
+    assert.ok(grammar.repository.strings);
+
+    const snippets = JSON.parse(fs.readFileSync(
+        path.join(__dirname, '..', 'snippets', 'jaws-script.json'), 'utf8'
+    ));
+    for (const name of ['Script', 'Function', 'If', 'While', 'For', 'ForEach', 'Var', 'Include']) {
+        assert.ok(snippets[name], `missing ${name} snippet`);
+        assert.ok(snippets[name].prefix);
+        assert.ok(snippets[name].body);
+    }
+});
+
 after(() => {
     fs.unlinkSync(builtin);
     for (const dir of [
